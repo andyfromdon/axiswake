@@ -1,4 +1,5 @@
 import net from 'node:net';
+import http from 'node:http';
 import {spawn} from 'node:child_process';
 import {mkdtemp,readdir,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -59,7 +60,15 @@ const calls=path.join(postmarkFolder,'postmark.jsonl');
 const testToken='axis-dedicated-mock-token-1234';
 const mockImport=new URL('./mock-postmark.mjs',import.meta.url).href;
 let api;
-const pmSend=(data,host='axisboats.co.nz',origin='https://axisboats.co.nz')=>fetch(pmBase+'/api/enquiry',{method:'POST',headers:{Host:host,Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(data)});
+// Use raw local HTTP rather than Fetch, which owns the connection Host header.
+const pmSend=(data,host='axisboats.co.nz',origin='https://axisboats.co.nz')=>new Promise((resolve,reject)=>{
+ const body=JSON.stringify(data);
+ const req=http.request(pmBase+'/api/enquiry',{agent:false,method:'POST',headers:{Host:host,Origin:origin,'Content-Type':'application/json','Content-Length':Buffer.byteLength(body)}},res=>{
+  const chunks=[];res.on('data',chunk=>chunks.push(chunk));res.on('error',reject);
+  res.on('end',()=>resolve({status:res.statusCode,json:()=>JSON.parse(Buffer.concat(chunks).toString('utf8'))}));
+ });
+ req.on('error',reject);req.setTimeout(15000,()=>req.destroy(Error('mock enquiry HTTP timeout')));req.end(body);
+});
 const recorded=async()=>{try{return (await readFile(calls,'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse);}catch(error){if(error.code==='ENOENT')return [];throw error;}};
 async function startPostmark(token){
  api=spawn(process.execPath,['--import',mockImport,'app.js'],{cwd:'release',env:{...process.env,ENQUIRY_MAIL_TRANSPORT:'postmark',ENQUIRY_POSTMARK_TOKEN:token,ENQUIRY_ENABLED:'true',ENQUIRY_TO:'axis-recipient@example.test',PORT:'3189',ENQUIRY_ALLOWED_ORIGINS:'https://axisboats.co.nz,https://axis-demo.don.digital',ENQUIRY_DATA_DIR:postmarkFolder,AXIS_TEST_POSTMARK_CALLS:calls,AXIS_TEST_POSTMARK_TOKEN:testToken},stdio:'pipe'});
