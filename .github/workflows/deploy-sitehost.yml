@@ -105,7 +105,7 @@ jobs:
           ssh -i "$HOME/.ssh/sitehost_key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
             "$SITEHOST_USER@$SITEHOST_HOST" \
             'cd /container/application && umask 077 && cat > .axis-runtime.env.new && tar -xzf .axis-release.tgz && mv -f .axis-runtime.env.new .axis-runtime.env && rm -f .axis-release.tgz && supervisorctl -c /container/config/supervisord.conf restart nodejs'
-      - name: Verify SiteHost mail connection
+      - name: Verify active mail transport without sending
         run: |
           ssh -i "$HOME/.ssh/sitehost_key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
             "$SITEHOST_USER@$SITEHOST_HOST" \
@@ -126,11 +126,13 @@ jobs:
           verify_revision health.json
           curl --fail --silent --show-error https://axis-demo.don.digital/contact | grep -o 'rel="canonical" href="https://axisboats.co.nz/contact"'
           curl --fail --silent --show-error --head https://axis-demo.don.digital/ | grep -i 'x-robots-tag:.*noindex'
-          enquiry_status="$(curl --silent --show-error --max-time 20 --output /dev/null \
+          enquiry_status="$(curl --silent --show-error --max-time 20 --output preview-enquiry.json \
             --write-out '%{http_code}' --header 'Origin: https://axisboats.co.nz' \
             --header 'Content-Type: application/json' --data '{}' https://axis-demo.don.digital/api/enquiry)"
-          if [[ "$enquiry_status" != "$EXPECTED_ENQUIRY_STATUS" ]]; then
-            echo "Expected form validation to return HTTP $EXPECTED_ENQUIRY_STATUS, got HTTP $enquiry_status."
+          if [[ "$enquiry_status" == "403" && "$EXPECTED_ENQUIRY_STATUS" == "400" ]]; then
+            jq -e '.message == "Postmark delivery is only available on the live Axis website."' preview-enquiry.json >/dev/null
+          elif [[ "$enquiry_status" != "$EXPECTED_ENQUIRY_STATUS" ]]; then
+            echo "Expected form validation to return HTTP $EXPECTED_ENQUIRY_STATUS or verified Postmark preview exclusion, got HTTP $enquiry_status."
             exit 1
           fi
           status="$(curl --silent --show-error --max-time 20 --output public-health.json \
