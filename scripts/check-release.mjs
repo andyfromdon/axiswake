@@ -45,7 +45,14 @@ for(const article of articles){assert(blog.includes('id="'+article.slug+'"'));as
 for(const route of ['/','/community','/community/owners'])assert.match(await(await fetch(base+route)).text(),/class="article-card"/,route+' owner article pathway');
 const oldBuilder=await fetch(base+'/build-a-boat',{redirect:'manual'});assert.equal(oldBuilder.status,308);assert.equal(oldBuilder.headers.get('location'),'/boats');
 const sitemap=await(await getAs('/sitemap.xml')).text();
-assert.deepEqual([...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([,url])=>url).sort(),[...new Set(routes)].map(route=>production+route).sort());
+assert.deepEqual([...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([,url])=>url).sort(),[...new Set([...routes, '/business-information.html'])].map(route=>production+route).sort());
+const business=await getAs('/business-information.html');
+assert.equal(business.status,200);
+assert.equal(business.headers.get('x-robots-tag')?.includes('noindex')||false,!indexing);
+const businessText=await business.text();
+assert.match(businessText,/<h1>Axis Boats New Zealand/);
+assert(businessText.includes('rel="canonical" href="'+production+'/business-information.html"'));
+assert.match((await getAs('/business-information.html','axis-demo.don.digital')).headers.get('x-robots-tag'),/noindex/);
 const home=await(await getAs('/')).text();
 assert.match(home,/<link rel="icon" href="\/favicon\.ico(?:\?[^"]*)?"[^>]*sizes="96x96"/);
 assert.match(home,/<link rel="apple-touch-icon" href="\/apple-icon\.png[^"]*"[^>]*sizes="180x180"/);
